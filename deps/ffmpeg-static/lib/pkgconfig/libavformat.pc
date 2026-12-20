@@ -1,0 +1,14 @@
+prefix=/workspaces/vk1.3-layer-to-vk1.2/lite-obs/deps/build-workspace/ffmpeg-src/../../../ffmpeg-static
+exec_prefix=${prefix}
+libdir=/workspaces/vk1.3-layer-to-vk1.2/lite-obs/deps/build-workspace/ffmpeg-src/../../../ffmpeg-static/lib
+includedir=/workspaces/vk1.3-layer-to-vk1.2/lite-obs/deps/build-workspace/ffmpeg-src/../../../ffmpeg-static/include
+
+Name: libavformat
+Description: FFmpeg container format library
+Version: 59.27.100
+Requires: libavcodec >= 59.37.100, libswresample >= 4.7.100, libavutil >= 57.28.100
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lavformat -lm -latomic -lsecur32 -lws2_32
+Libs.private: 
+Cflags: -I${includedir}

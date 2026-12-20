@@ -1,0 +1,14 @@
+prefix=/workspaces/vk1.3-layer-to-vk1.2/lite-obs/deps/build-workspace/ffmpeg-src/../../../ffmpeg-static
+exec_prefix=${prefix}
+libdir=/workspaces/vk1.3-layer-to-vk1.2/lite-obs/deps/build-workspace/ffmpeg-src/../../../ffmpeg-static/lib
+includedir=/workspaces/vk1.3-layer-to-vk1.2/lite-obs/deps/build-workspace/ffmpeg-src/../../../ffmpeg-static/include
+
+Name: libavutil
+Description: FFmpeg utility library
+Version: 57.28.100
+Requires: 
+Requires.private: 
+Conflicts:
+Libs: -L${libdir}  -lavutil -lm -luser32 -lbcrypt -latomic
+Libs.private: 
+Cflags: -I${includedir}
