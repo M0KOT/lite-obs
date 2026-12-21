@@ -54,27 +54,28 @@ std::vector<PlatformConfig> platforms = {
     PlatformConfig("", "")
 };
 
-// ГЛОБАЛЬНЫЙ массив имён платформ (используется и в модалке, и в ColControls)
 static const char* platform_names[] = { "Twitch", "YouTube", "Kick", "Custom RTMP" };
 
 int current_platform = 0;
 bool show_stream_key = false;
 
-// YouTube OAuth настройки
+// YouTube OAuth
 char yt_client_id[256] = "";
 char yt_client_secret[256] = "";
 char yt_refresh_token[512] = "";
 char yt_broadcast_title[256] = "Live Stream";
+char yt_thumbnail_path[512] = "";
 bool yt_auto_start = true;
 bool yt_auto_stop = true;
 static bool yt_broadcast_created = false;
 static std::string yt_last_stream_key;
+static std::string yt_last_broadcast_id;
+static std::string yt_last_watch_url;
 
-// Чат настройки
+// Chat
 char chat_channel[64] = "";
 int current_chat_platform = 0;
 
-// Состояния окон
 static bool show_stream_setup_modal = false;
 static bool show_chat_overlay = false;
 static char chat_input[256] = "";
@@ -155,6 +156,7 @@ void save_config() {
     out << "yt_client_secret=" << yt_client_secret << "\n";
     out << "yt_refresh_token=" << yt_refresh_token << "\n";
     out << "yt_broadcast_title=" << yt_broadcast_title << "\n";
+    out << "yt_thumbnail_path=" << yt_thumbnail_path << "\n";
     out << "yt_auto_start=" << (yt_auto_start ? 1 : 0) << "\n";
     out << "yt_auto_stop=" << (yt_auto_stop ? 1 : 0) << "\n";
     out << "chat_channel=" << chat_channel << "\n";
@@ -226,6 +228,7 @@ void load_config() {
         else if (k == "yt_client_secret") { strncpy(yt_client_secret, v.c_str(), 255); yt_client_secret[255] = 0; }
         else if (k == "yt_refresh_token") { strncpy(yt_refresh_token, v.c_str(), 511); yt_refresh_token[511] = 0; }
         else if (k == "yt_broadcast_title") { strncpy(yt_broadcast_title, v.c_str(), 255); yt_broadcast_title[255] = 0; }
+        else if (k == "yt_thumbnail_path") { strncpy(yt_thumbnail_path, v.c_str(), 511); yt_thumbnail_path[511] = 0; }
         else if (k == "yt_auto_start") yt_auto_start = (std::stoi(v) != 0);
         else if (k == "yt_auto_stop") yt_auto_stop = (std::stoi(v) != 0);
         else if (k == "chat_channel") { strncpy(chat_channel, v.c_str(), 63); chat_channel[63] = 0; }
@@ -320,6 +323,22 @@ void select_save_folder() {
             imalloc->Free(pidl);
             imalloc->Release();
         }
+    }
+}
+
+void select_thumbnail_file() {
+    OPENFILENAMEA ofn = {};
+    char file_path[MAX_PATH] = {0};
+    ofn.lStructSize = sizeof(ofn);
+    ofn.hwndOwner = nullptr;
+    ofn.lpstrFilter = "Images (*.jpg;*.jpeg;*.png)\0*.jpg;*.jpeg;*.png\0All Files\0*.*\0";
+    ofn.lpstrFile = file_path;
+    ofn.nMaxFile = MAX_PATH;
+    ofn.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST;
+    ofn.lpstrTitle = "Select Thumbnail Image";
+    if (GetOpenFileNameA(&ofn)) {
+        strncpy(yt_thumbnail_path, file_path, 511);
+        yt_thumbnail_path[511] = 0;
     }
 }
 
@@ -563,10 +582,12 @@ int main(int argc, char* argv[]) {
     refresh_audio_lists();
     window_list = ScreenCapture::get_windows();
     load_config();
-    if (strlen(yt_client_id) > 0 && strlen(yt_refresh_token) > 0) {
+
+    if (strlen(yt_client_id) > 0 && strlen(yt_client_secret) > 0 && strlen(yt_refresh_token) > 0) {
         youtube_api.set_credentials(yt_client_id, yt_client_secret, yt_refresh_token);
         youtube_api.refresh_access_token();
     }
+
     connect_chat();
     SDL_Texture* preview_texture = nullptr;
     int tex_w = 0, tex_h = 0;
@@ -642,13 +663,12 @@ int main(int argc, char* argv[]) {
         ImGui::Begin("MainWorkspace", nullptr,
                      ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoBringToFrontOnFocus);
-        // --- MODAL: Stream Setup ---
+
         ImVec2 center = ImGui::GetMainViewport()->GetCenter();
         ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
         if (ImGui::BeginPopupModal("Stream Configuration", nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextColored(ImVec4(1.0f, 0.9f, 0.2f, 1.0f), "Stream & Chat Settings");
             ImGui::Separator();
-            // Теперь platform_names доступен глобально
             ImGui::Text("Current Platform: %s", platform_names[current_platform]);
             ImGui::InputTextWithHint("##ChatChannel", "Twitch Channel Name", chat_channel, sizeof(chat_channel));
             const char* chat_plats[] = { "Twitch", "YouTube", "Kick" };
@@ -669,7 +689,7 @@ int main(int argc, char* argv[]) {
             }
             ImGui::EndPopup();
         }
-        // --- OVERLAY: Chat Window ---
+
         if (show_chat_overlay) {
             ImGui::SetNextWindowSize(ImVec2(320, 400), ImGuiCond_FirstUseEver);
             ImGui::SetNextWindowPos(ImVec2(viewport->WorkSize.x - 330, 50), ImGuiCond_FirstUseEver);
@@ -690,6 +710,7 @@ int main(int argc, char* argv[]) {
             }
             ImGui::End();
         }
+
         // 1. TOP STATUS BAR
         ImGui::BeginChild("TopStatusBar", ImVec2(0, 42), true);
         {
@@ -718,7 +739,8 @@ int main(int argc, char* argv[]) {
             }
         }
         ImGui::EndChild();
-        // 2. PREVIEW CANVAS
+
+        // 2. PREVIEW
         float bottom_panel_height = 345.0f;
         float preview_area_height = ImGui::GetContentRegionAvail().y - bottom_panel_height - 8.0f;
         if (preview_area_height < 140.0f) preview_area_height = 140.0f;
@@ -754,10 +776,12 @@ int main(int argc, char* argv[]) {
             }
         }
         ImGui::EndChild();
+
         // 3. BOTTOM PANEL
         float total_w = ImGui::GetContentRegionAvail().x;
         float col_w = (total_w - 16.0f) / 3.0f;
-        // COLUMN 1: VIDEO
+
+        // COLUMN 1
         ImGui::BeginChild("ColVideo", ImVec2(col_w, bottom_panel_height), true);
         {
             ImGui::TextColored(ImVec4(0.35f, 0.68f, 1.0f, 1.0f), "VIDEO & ENCODER");
@@ -895,7 +919,8 @@ int main(int argc, char* argv[]) {
         }
         ImGui::EndChild();
         ImGui::SameLine();
-        // COLUMN 2: AUDIO
+
+        // COLUMN 2
         ImGui::BeginChild("ColAudio", ImVec2(col_w, bottom_panel_height), true);
         {
             ImGui::TextColored(ImVec4(0.25f, 0.85f, 0.55f, 1.0f), "AUDIO MIXER & DSP");
@@ -1003,13 +1028,13 @@ int main(int argc, char* argv[]) {
         }
         ImGui::EndChild();
         ImGui::SameLine();
-        // COLUMN 3: STREAM & OUTPUT
+
+        // COLUMN 3
         ImGui::BeginChild("ColControls", ImVec2(0, bottom_panel_height), true);
         {
             ImGui::TextColored(ImVec4(0.95f, 0.65f, 0.20f, 1.0f), "STREAM & OUTPUT");
             ImGui::Separator();
             ImGui::BeginDisabled(active);
-            // platform_names теперь глобальный — используем его
             ImGui::SetNextItemWidth(-1);
             if (ImGui::Combo("##Platform", &current_platform, platform_names, IM_ARRAYSIZE(platform_names))) {}
             char rtmp_url_buf[256];
@@ -1024,54 +1049,112 @@ int main(int argc, char* argv[]) {
             ImGui::InputTextWithHint("##StreamKey", "Stream Key...", platforms[current_platform].stream_key, 256, key_flags);
             ImGui::SameLine();
             if (ImGui::Button(show_stream_key ? "Hide" : "Show", ImVec2(45, 0))) show_stream_key = !show_stream_key;
-            // --- YouTube Broadcast Creation ---
+
             if (current_platform == 1) {
                 ImGui::Separator();
                 ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "YouTube Live Setup");
-                ImGui::InputTextWithHint("##YTTitle", "Broadcast title", yt_broadcast_title, 256);
+                ImGui::InputTextWithHint("##YTClientId", "Client ID", yt_client_id, 256);
+                ImGui::InputTextWithHint("##YTClientSecret", "Client Secret", yt_client_secret, 256, ImGuiInputTextFlags_Password);
+                bool has_creds = (strlen(yt_client_id) > 0 && strlen(yt_client_secret) > 0);
                 bool is_authorized = (strlen(yt_refresh_token) > 0);
-                if (is_authorized) {
-                    ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.3f, 1.0f), "✓ Authorized");
-                } else {
-                    ImGui::TextDisabled("Not authorized");
-                }
-                ImGui::BeginDisabled(active);
-                if (ImGui::Button(is_authorized ? "Re-authorize YouTube" : "Login to YouTube", ImVec2(-1, 32))) {
+
+                ImGui::BeginDisabled(active || !has_creds);
+                if (ImGui::Button(is_authorized ? "Re-login YouTube" : "Login to YouTube", ImVec2(-1, 32))) {
+                    YouTubeOAuth::set_credentials(yt_client_id, yt_client_secret);
                     std::string new_refresh_token = YouTubeOAuth::authorize();
                     if (!new_refresh_token.empty()) {
                         strncpy(yt_refresh_token, new_refresh_token.c_str(), 511);
                         yt_refresh_token[511] = 0;
                         save_config();
-                        MessageBoxA(nullptr, "Authorization successful!", "YouTube", MB_OK | MB_ICONINFORMATION);
+                        MessageBoxA(nullptr, "Login successful!", "YouTube", MB_OK | MB_ICONINFORMATION);
                     } else {
-                        MessageBoxA(nullptr, "Authorization failed or timed out.", "YouTube", MB_OK | MB_ICONERROR);
+                        MessageBoxA(nullptr, "Login failed or timed out.", "YouTube", MB_OK | MB_ICONERROR);
                     }
                 }
                 ImGui::EndDisabled();
+                if (!has_creds) {
+                    ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "Enter Client ID and Client Secret");
+                }
+                if (is_authorized) {
+                    ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.3f, 1.0f), "✓ Logged in");
+                }
+
+                ImGui::InputTextWithHint("##YTTitle", "Broadcast title", yt_broadcast_title, 256);
+                ImGui::TextDisabled("Thumbnail (JPEG/PNG, 1280x720, <=2MB):");
+                ImGui::SetNextItemWidth(col_w - 95);
+                ImGui::InputText("##YTThumb", yt_thumbnail_path, 512);
+                ImGui::SameLine();
+                if (ImGui::Button("...##YTThumbBtn", ImVec2(40, 0))) select_thumbnail_file();
+
                 ImGui::Checkbox("Auto-start", &yt_auto_start);
                 ImGui::SameLine();
                 ImGui::Checkbox("Auto-stop", &yt_auto_stop);
+
                 ImGui::BeginDisabled(active || !is_authorized);
                 if (ImGui::Button("Create YouTube Broadcast", ImVec2(-1, 32))) {
-                    youtube_api.set_credentials(YouTubeOAuth::CLIENT_ID, YouTubeOAuth::CLIENT_SECRET, yt_refresh_token);
-                    auto info = youtube_api.create_broadcast(yt_broadcast_title, "", yt_auto_start, yt_auto_stop);
+                    youtube_api.set_credentials(yt_client_id, yt_client_secret, yt_refresh_token);
+                    auto info = youtube_api.create_broadcast(
+                        yt_broadcast_title, "", yt_auto_start, yt_auto_stop, yt_thumbnail_path);
                     if (info.success) {
                         strncpy(platforms[1].stream_key, info.stream_key.c_str(), 255);
                         platforms[1].stream_key[255] = 0;
+                        if (platforms[1].rtmp_url.empty()) platforms[1].rtmp_url = info.rtmp_url;
                         yt_last_stream_key = info.stream_key;
+                        yt_last_broadcast_id = info.broadcast_id;
+                        yt_last_watch_url = info.watch_url;
                         yt_broadcast_created = true;
-                        MessageBoxA(nullptr,
-                            ("Broadcast created!\nStream Key: " + info.stream_key).c_str(),
-                            "Success", MB_OK | MB_ICONINFORMATION);
+
+                        std::string msg = "Broadcast created!\n\n"
+                                          "Watch URL: " + info.watch_url + "\n"
+                                          "Stream Key: " + info.stream_key + "\n";
+                        if (!info.error_message.empty()) {
+                            msg += "\nWarning: " + info.error_message;
+                        }
+                        MessageBoxA(nullptr, msg.c_str(), "YouTube", MB_OK | MB_ICONINFORMATION);
                     } else {
-                        MessageBoxA(nullptr,
-                            ("Failed: " + info.error_message).c_str(),
-                            "Error", MB_OK | MB_ICONERROR);
+                        MessageBoxA(nullptr, ("Failed: " + info.error_message).c_str(),
+                                    "YouTube", MB_OK | MB_ICONERROR);
                     }
                 }
                 ImGui::EndDisabled();
+
+                if (yt_broadcast_created) {
+                    ImGui::Separator();
+                    ImGui::TextColored(ImVec4(0.2f, 0.9f, 0.3f, 1.0f), "✓ Broadcast ready");
+                    ImGui::TextDisabled("Watch: %s", yt_last_watch_url.c_str());
+
+                    if (!yt_last_broadcast_id.empty()) {
+                        std::string st = youtube_api.get_broadcast_status(yt_last_broadcast_id);
+                        if (!st.empty()) {
+                            ImGui::Text("Status: %s", st.c_str());
+                        }
+                    }
+
+                    ImGui::BeginDisabled(active);
+                    if (ImGui::Button("Start Broadcasting", ImVec2(-1, 38))) {
+                        std::string err;
+                        youtube_api.transition_broadcast(yt_last_broadcast_id, "testing", err);
+
+                        save_config();
+                        is_streaming = true;
+                        start_worker_thread();
+
+                        CreateThread(nullptr, 0, [](LPVOID) -> DWORD {
+                            for (int i = 0; i < 10; i++) {
+                                Sleep(1500);
+                                std::string e;
+                                if (youtube_api.transition_broadcast(yt_last_broadcast_id, "live", e)) {
+                                    break;
+                                }
+                            }
+                            return 0;
+                        }, nullptr, 0, nullptr);
+                    }
+                    ImGui::EndDisabled();
+                }
                 ImGui::Separator();
             }
+
             ImGui::Checkbox("Save Local MP4", &config.record_local);
             if (config.record_local) {
                 ImGui::SameLine();
@@ -1112,12 +1195,18 @@ int main(int argc, char* argv[]) {
                 if (ImGui::Button("STOP BROADCAST / RECORDING", ImVec2(-1, 76))) {
                     is_streaming = false;
                     is_recording = false;
+                    if (current_platform == 1 && yt_broadcast_created && !yt_last_broadcast_id.empty()) {
+                        std::string err;
+                        youtube_api.transition_broadcast(yt_last_broadcast_id, "complete", err);
+                        yt_broadcast_created = false;
+                    }
                 }
                 ImGui::PopStyleColor(2);
             }
         }
         ImGui::EndChild();
         ImGui::End();
+
         ImGui::Render();
         SDL_SetRenderDrawColor(renderer, 18, 20, 24, 255);
         SDL_RenderClear(renderer);

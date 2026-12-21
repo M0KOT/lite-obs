@@ -7,12 +7,10 @@ public:
     YouTubeAPI();
     ~YouTubeAPI();
 
-    // Настройка OAuth2 (получить на https://console.cloud.google.com)
-    void set_credentials(const std::string& client_id, 
-                        const std::string& client_secret,
-                        const std::string& refresh_token);
+    void set_credentials(const std::string& client_id,
+                         const std::string& client_secret,
+                         const std::string& refresh_token);
 
-    // Обновить access_token (вызывать автоматически при необходимости)
     bool refresh_access_token();
 
     struct BroadcastInfo {
@@ -21,21 +19,31 @@ public:
         std::string stream_key;
         std::string rtmp_url;
         std::string title;
+        std::string watch_url;
         bool success = false;
         std::string error_message;
     };
 
-    // Создать новую трансляцию
     BroadcastInfo create_broadcast(const std::string& title,
                                    const std::string& description = "",
                                    bool auto_start = true,
-                                   bool auto_stop = true);
+                                   bool auto_stop = true,
+                                   const std::string& thumbnail_path = "");
 
-    // Получить список активных трансляций
+    bool upload_thumbnail(const std::string& video_id,
+                          const std::string& image_path,
+                          std::string& error_out);
+
+    bool transition_broadcast(const std::string& broadcast_id,
+                              const std::string& status,
+                              std::string& error_out);
+
+    std::string get_broadcast_status(const std::string& broadcast_id);
+
     struct ActiveBroadcast {
         std::string id;
         std::string title;
-        std::string status; // "live", "upcoming", "complete"
+        std::string status;
     };
     std::vector<ActiveBroadcast> list_broadcasts();
 
@@ -49,6 +57,9 @@ private:
     long long token_expires_at = 0;
 
     std::string http_get(const std::string& url);
-    std::string http_post(const std::string& url, const std::string& json_body, 
+    std::string http_post(const std::string& url, const std::string& json_body,
                           const std::string& content_type = "application/json");
+    std::string http_upload(const std::string& url,
+                            const std::string& file_path,
+                            const std::string& mime_type);
 };
